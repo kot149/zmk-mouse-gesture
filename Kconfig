@@ -10,4 +10,14 @@ config ZMK_MOUSE_GESTURE
 	  This allows converting sequences of mouse movements into key presses.
 
 config INPUT_THREAD_STACK_SIZE
-	default 2048 if ZMK_MOUSE_GESTURE
+	default 768 if ZMK_MOUSE_GESTURE
+
+config ZMK_MOUSE_GESTURE_EXEC_MAX_EVENTS
+	int "Maximum number of matched gestures waiting for execution"
+	default 8
+	range 1 255
+	depends on ZMK_MOUSE_GESTURE
+	help
+	  Maximum number of gestures waiting on the system work queue across
+	  all processors. When full, the queue drops new matches and logs a
+	  warning.
