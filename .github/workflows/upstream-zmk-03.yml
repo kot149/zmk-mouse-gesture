@@ -20,7 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         module-ref: ${{ fromJSON(inputs.module-refs || '["v1", "v2"]') }}
-    uses: ./.github/workflows/run-tests.yml
+    uses: $/.github/workflows/run-tests.yml
     with:
       module-ref: ${{ matrix.module-ref }}
       zmk-version: "0.3"

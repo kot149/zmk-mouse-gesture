@@ -44,12 +44,10 @@ jobs:
         run: |
           case "$ZMK_VERSION" in
             0.3)
-              image=docker.io/zmkfirmware/zmk-build-arm:3.5
               board=native_posix_64
               keymap=native_posix_64.keymap
               ;;
             0.4)
-              image=docker.io/zmkfirmware/zmk-build-arm:4.1
               board=native_sim//zmk_test_mock
               keymap=native_sim.keymap
               ;;
@@ -59,8 +57,8 @@ jobs:
             ZMK_REF=$(git ls-remote --exit-code https://github.com/zmkfirmware/zmk.git "refs/heads/$ZMK_REF" | cut -f1)
           fi
           matrix=$(find tests -name "$keymap" -printf '%h\n' | sort |
-            jq -Rsc --arg ref "$ZMK_REF" --arg image "$image" --arg board "$board" '
-              split("\n") | map(select(length > 0) | {test: ., zmk_ref: $ref, image: $image, board: $board})')
+            jq -Rsc --arg ref "$ZMK_REF" --arg board "$board" '
+              split("\n") | map(select(length > 0) | {test: ., zmk_ref: $ref, board: $board})')
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   run-tests:
@@ -69,7 +67,10 @@ jobs:
     name: "test (zmk ${{ inputs.zmk-version }}, ${{ matrix.test }})"
     runs-on: ubuntu-latest
     container:
-      image: ${{ matrix.image }}
+      image: >-
+        ${{ inputs.zmk-version == '0.3' &&
+            'docker.io/zmkfirmware/zmk-build-arm:3.5@sha256:0979a8de325e3d822e48bd8d1d9efaee2984ad3750253119f920a342f0ce5cde' ||
+            'docker.io/zmkfirmware/zmk-build-arm:4.1@sha256:edb1c953438c6f720ddb79c3762f3972013b7fbbaf4fff3592fc869983e7afc5' }}
     strategy:
       fail-fast: false
       matrix:

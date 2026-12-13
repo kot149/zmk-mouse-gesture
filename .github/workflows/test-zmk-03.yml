@@ -28,7 +28,7 @@ permissions:
 
 jobs:
   tests:
-    uses: ./.github/workflows/run-tests.yml
+    uses: $/.github/workflows/run-tests.yml
     with:
       zmk-version: "0.3"
       zmk-ref: acfd8e5ea76cf23ad1c9b6b99848f97a95224257
