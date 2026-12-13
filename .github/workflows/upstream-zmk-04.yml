@@ -1,4 +1,4 @@
-name: Upstream compatibility ZMK v0.4
+name: ZMK v0.4
 
 on:
   schedule:
