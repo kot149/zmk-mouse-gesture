@@ -1,0 +1,77 @@
+#include "../behavior_keymap.dtsi"
+
+/ {
+    keymap {
+        compatible = "zmk,keymap";
+        default_layer {
+            bindings = <&mouse_gesture_toggle>;
+        };
+    };
+
+    mock_mouse: mock_mouse {
+        compatible = "zmk,input-mock";
+        event-startup-delay = <150>;
+        event-period = <100>;
+        events = <
+            INPUT_EV_REL INPUT_REL_X 1 1
+            INPUT_EV_REL INPUT_REL_Y 1 1
+        >;
+    };
+
+    toggle_on_x: toggle_on_x {
+        compatible = "zmk,input-processor-behaviors";
+        #input-processor-cells = <0>;
+        type = <INPUT_EV_REL>;
+        codes = <INPUT_REL_X>;
+        bindings = <&mouse_gesture_toggle>;
+    };
+
+    mouse_listener {
+        compatible = "zmk,input-listener";
+        device = <&mock_mouse>;
+        input-processors = <&zip_mouse_gesture &second>;
+
+        // Queue deactivation before the eager match, without interrupting the input chain.
+        toggle {
+            layers = <0>;
+            input-processors = <&toggle_on_x>;
+            process-next;
+        };
+    };
+
+    second: second {
+        compatible = "zmk,input-processor-mouse-gesture";
+        #input-processor-cells = <0>;
+        stroke-size = <1>;
+        gesture-cooldown-ms = <0>;
+        idle-timeout-ms = <0>;
+
+        right {
+            pattern = <GESTURE_RIGHT>;
+            bindings = <&kp B>;
+        };
+    };
+};
+
+&kscan {
+    events = <
+        ZMK_MOCK_PRESS(0,0,100)
+        ZMK_MOCK_RELEASE(0,0,500)
+    >;
+};
+
+&zip_mouse_gesture {
+    stroke-size = <1>;
+    gesture-cooldown-ms = <0>;
+    enable-eager-mode;
+    always-active;
+
+    right {
+        pattern = <GESTURE_RIGHT>;
+        bindings = <&kp A>;
+    };
+    down {
+        pattern = <GESTURE_DOWN>;
+        bindings = <&kp C>;
+    };
+};

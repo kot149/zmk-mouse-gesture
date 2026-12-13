@@ -1,0 +1,2 @@
+s/.*hid_listener_keycode_//p
+/Gesture exec queue full, dropping matched gesture/c\queue full
