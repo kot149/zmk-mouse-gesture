@@ -1,4 +1,4 @@
-name: Upstream compatibility
+name: Upstream compatibility ZMK v0.3
 
 on:
   schedule:
@@ -23,5 +23,5 @@ jobs:
     uses: ./.github/workflows/run-tests.yml
     with:
       module-ref: ${{ matrix.module-ref }}
-      zmk-03-ref: v0.3-branch
-      zmk-main-ref: main
+      zmk-version: "0.3"
+      zmk-ref: v0.3-branch

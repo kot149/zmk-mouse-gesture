@@ -1,0 +1,34 @@
+name: ZMK v0.3
+
+on:
+  push:
+    paths:
+      - ".github/workflows/**"
+      - "src/**"
+      - "dts/**"
+      - "include/**"
+      - "tests/**"
+      - "CMakeLists.txt"
+      - "Kconfig"
+      - "zephyr/module.yml"
+  pull_request:
+    paths:
+      - ".github/workflows/**"
+      - "src/**"
+      - "dts/**"
+      - "include/**"
+      - "tests/**"
+      - "CMakeLists.txt"
+      - "Kconfig"
+      - "zephyr/module.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    uses: ./.github/workflows/run-tests.yml
+    with:
+      zmk-version: "0.3"
+      zmk-ref: acfd8e5ea76cf23ad1c9b6b99848f97a95224257
