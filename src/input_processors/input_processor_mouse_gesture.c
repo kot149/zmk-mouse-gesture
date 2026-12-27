@@ -87,6 +87,17 @@ struct state_action_msg {
 };
 K_MSGQ_DEFINE(state_action_msgq, sizeof(struct state_action_msg), 8, 4);
 
+static void gesture_exec_work_cb(struct k_work *work);
+static K_WORK_DEFINE(gesture_exec_work, gesture_exec_work_cb);
+
+/* Defer execution because zmk_behavior_queue_add() may invoke behaviors
+ * synchronously, including HID report generation and endpoint sends. */
+struct gesture_exec_msg {
+    const struct gesture_pattern *pattern;
+};
+K_MSGQ_DEFINE(gesture_exec_msgq, sizeof(struct gesture_exec_msg),
+              CONFIG_ZMK_MOUSE_GESTURE_EXEC_MAX_EVENTS, 4);
+
 struct gesture_pattern {
     size_t bindings_len;
     const struct zmk_behavior_binding *bindings;
@@ -158,7 +169,6 @@ static struct gesture_node *allocate_gesture_node(const struct device *dev) {
     return node;
 }
 
-static void execute_gesture(const struct gesture_pattern *pattern);
 static void clear_gesture_data_locked(struct input_processor_mouse_gesture_data *data);
 
 static uint8_t detect_direction(int32_t x, int32_t y) {
@@ -172,8 +182,7 @@ static uint8_t detect_direction(int32_t x, int32_t y) {
     return GESTURE_NONE;
 }
 
-// Check if pattern matches and clears gesture data (should be called while mutex is held)
-static const struct gesture_pattern *match_gesture_pattern_locked(const struct device *dev, bool clear_even_if_not_matched) {
+static void match_gesture_pattern_locked(const struct device *dev, bool clear_even_if_not_matched) {
     const struct input_processor_mouse_gesture_config *config = dev->config;
     struct input_processor_mouse_gesture_data *data = dev->data;
     int64_t current_time = k_uptime_get();
@@ -182,7 +191,7 @@ static const struct gesture_pattern *match_gesture_pattern_locked(const struct d
         if (clear_even_if_not_matched) {
             clear_gesture_data_locked(data);
         }
-        return NULL;
+        return;
     }
 
     const struct gesture_node *node = data->current_node;
@@ -200,11 +209,11 @@ static const struct gesture_pattern *match_gesture_pattern_locked(const struct d
         if (clear_even_if_not_matched) {
             clear_gesture_data_locked(data);
         }
-        return NULL;
+        return;
     }
 
     if (current_time - data->last_gesture_time < config->gesture_cooldown_ms) {
-        return NULL;
+        return;
     }
 
     // Invoke by idle timeout if duplicate gesture found in eager mode
@@ -215,14 +224,19 @@ static const struct gesture_pattern *match_gesture_pattern_locked(const struct d
         } else {
             LOG_DBG("Idle timeout scheduled for %d ms", config->idle_timeout_ms);
         }
-        return NULL;
+        return;
     }
 
-    const struct gesture_pattern *pattern = node->pattern;
+    struct gesture_exec_msg msg = {.pattern = node->pattern};
     data->last_gesture_time = current_time;
     clear_gesture_data_locked(data);
 
-    return pattern;
+    /* Publish before unlocking so a later idle or release match cannot overtake this one. */
+    if (k_msgq_put(&gesture_exec_msgq, &msg, K_NO_WAIT) != 0) {
+        LOG_WRN("Gesture exec queue full, dropping matched gesture");
+        return;
+    }
+    k_work_submit(&gesture_exec_work);
 }
 
 // Work queue handler for idle timeout gesture execution
@@ -236,14 +250,12 @@ static void idle_timeout_work_handler(struct k_work *work) {
         return;
     }
 
-    const struct gesture_pattern *pattern = NULL;
     if (k_mutex_lock(&data->lock, K_MSEC(50)) == 0) {
         if (data->is_active && data->current_node && data->current_node != data->gesture_trie_root) {
-            pattern = match_gesture_pattern_locked(dev, true);
+            match_gesture_pattern_locked(dev, true);
         }
         k_mutex_unlock(&data->lock);
     }
-    execute_gesture(pattern);
 }
 
 /* Primary work handler processing message queues */
@@ -258,19 +270,17 @@ static void state_action_work_cb(struct k_work *work) {
         }
         const struct input_processor_mouse_gesture_config *config = dev->config;
         struct input_processor_mouse_gesture_data *data = dev->data;
-        const struct gesture_pattern *pattern = NULL;
         if (k_mutex_lock(&data->lock, K_FOREVER) == 0) {
             bool old_state = data->is_active;
             bool new_state = config->always_active ? true : s_msg.activate;
             data->is_active = new_state;
             if (old_state && !new_state) { // Deactivated
-                pattern = match_gesture_pattern_locked(dev, true);
+                match_gesture_pattern_locked(dev, true);
             } else if (!old_state && new_state) { // activated
                 clear_gesture_data_locked(data);
             }
             k_mutex_unlock(&data->lock);
         }
-        execute_gesture(pattern);
     }
 
     if (k_msgq_num_used_get(&state_action_msgq) > 0) {
@@ -279,7 +289,7 @@ static void state_action_work_cb(struct k_work *work) {
 }
 
 static void execute_gesture(const struct gesture_pattern *pattern) {
-    if (!pattern || pattern->bindings_len == 0) {
+    if (pattern->bindings_len == 0) {
         return;
     }
 
@@ -302,6 +312,18 @@ static void execute_gesture(const struct gesture_pattern *pattern) {
         if (ret < 0) {
             LOG_ERR("Failed to queue release event %zu: %d", k, ret);
         }
+    }
+}
+
+static void gesture_exec_work_cb(struct k_work *work) {
+    struct gesture_exec_msg msg;
+    if (k_msgq_get(&gesture_exec_msgq, &msg, K_NO_WAIT) == 0) {
+        execute_gesture(msg.pattern);
+    }
+
+    /* Let pending state changes and timeouts run between gestures. */
+    if (k_msgq_num_used_get(&gesture_exec_msgq) > 0) {
+        k_work_submit(work);
     }
 }
 
@@ -468,15 +490,13 @@ static int input_processor_mouse_gesture_handle_event(const struct device *dev,
 
     struct input_event movement = *event;
     movement.value = value;
-    const struct gesture_pattern *pattern = NULL;
     if (k_mutex_lock(&data->lock, K_FOREVER) == 0) {
         input_processor_mouse_gesture_handle_event_locked(dev, &movement);
         if (config->enable_eager_mode) {
-            pattern = match_gesture_pattern_locked(dev, false);
+            match_gesture_pattern_locked(dev, false);
         }
         k_mutex_unlock(&data->lock);
     }
-    execute_gesture(pattern);
 
     return ZMK_INPUT_PROC_CONTINUE;
 }

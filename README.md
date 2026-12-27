@@ -31,12 +31,12 @@ manifest:
 
 ## Usage
 
-### 1. Check input thread stack size
+### 1. Input thread stack size
 
-Mouse gestures run in the input thread and require `CONFIG_INPUT_THREAD_STACK_SIZE` of at least 2048 bytes. The module defaults it to 2048, so you do not need to set it. If it is below 2048 on the central (or a non-split keyboard), the build fails. Remove the setting to use the default, or set it to 2048 or higher in `your-keyboard.conf`:
+The module defaults `CONFIG_INPUT_THREAD_STACK_SIZE` to 768 bytes. Builds fail below 768 on the central (or a non-split keyboard). If you have explicitly set a smaller value, remove the setting or increase it in `your-keyboard.conf`:
 
 ```ini
-CONFIG_INPUT_THREAD_STACK_SIZE=2048
+CONFIG_INPUT_THREAD_STACK_SIZE=768
 ```
 
 ### 2. Include `mouse-gesture.dtsi`
@@ -126,6 +126,7 @@ Define the gesture patterns in `&zip_mouse_gesture` and add it to the input proc
 - `event-code-y` (default: `INPUT_REL_Y`): Input event code treated as the relative Y axis.
 - `partial-gesture-timeout-ms` (default: 400): Discard a partially accumulated gesture after this many milliseconds without movement. Movement that never reaches `stroke-size` is otherwise kept indefinitely and later combines with unrelated movement, resolving to the wrong direction. Set to 0 to disable. Keep it comfortably longer than the pause between strokes of a multi-stroke gesture.
 - `gesture-cooldown-ms` (default: 500): Time in milliseconds to stop processing for next gesture after the execution of a gesture. This is useful to prevent unexpected double gestures.
+- `CONFIG_ZMK_MOUSE_GESTURE_EXEC_MAX_EVENTS` (Kconfig, default: 8, range: 1–255): Maximum number of gestures waiting for execution across all processors. When the queue is full, new matches are dropped with a warning.
 
 Neither the number of patterns, their length, nor the number of bindings per pattern is capped. Each processor sizes its gesture trie from its own devicetree children.
 
